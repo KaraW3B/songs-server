@@ -19,7 +19,6 @@ namespace KaraW3B.Server.Songs.Core.Persistence.Models.Songs
         public int Number { get; set; }
 
         [MaxLength(200)]
-        [Required]
         public string Name { get; set; }
 
         public SongPlayer ToSongPlayer()
