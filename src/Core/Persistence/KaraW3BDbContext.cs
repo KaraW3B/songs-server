@@ -64,9 +64,9 @@ namespace KaraW3B.Server.Songs.Core.Persistence
 
                 return true;
             }
-            catch (Exception ex)
+            catch (Exception e)
             {
-                logger.Fatal($"Error when initializing the database: {ex}");
+                logger.Fatal("Error when initializing the database", e);
                 return false;
             }
         }

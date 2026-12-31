@@ -23,6 +23,11 @@
         /// <summary>
         /// Some files related to the song have errors
         /// </summary>
-        File
+        File,
+
+        /// <summary>
+        /// The song is duplicated with other
+        /// </summary>
+        Duplicate
     }
 }
