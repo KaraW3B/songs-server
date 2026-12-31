@@ -138,15 +138,16 @@ namespace KaraW3B.Server.Songs.Core.Jobs
         {
             _logger.Info("Start analyzing duplicates");
             var duplicates = new Dictionary<string, List<DbSong>>();
-            foreach (var song in dbContext.Songs)
+            foreach (var song in dbContext.Songs.Include(dbSong => dbSong.Players))
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                var songIdentifier = Normalize(song.Artist) + Normalize(song.Title) + song.GetPlayers().Count + (song.Instrumental != null) + (song.Vocals != null);
+                var songIdentifier = Normalize(song.Artist) + Normalize(song.Title);
                 if (string.IsNullOrEmpty(songIdentifier))
                 {
                     continue;
                 }
 
+                songIdentifier += song.Players.Count.ToString() + (song.Instrumental != null) + (song.Vocals != null);
                 if (!duplicates.TryGetValue(songIdentifier, out var songs))
                 {
                     songs = new List<DbSong>();
@@ -213,6 +214,7 @@ namespace KaraW3B.Server.Songs.Core.Jobs
                 _logger.Info($"Starting analyze of song file '{songFile.FullName}'");
                 await using var dbContext = new KaraW3BDbContext();
                 var song = await dbContext.Songs
+                    .Include(dbSong => dbSong.Alerts)
                     .SingleOrDefaultAsync(
                         s =>
                             s.SongFilePath == songFile.FullName &&

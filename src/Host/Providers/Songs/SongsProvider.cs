@@ -49,18 +49,25 @@ namespace KaraW3B.Server.Songs.Host.Providers.Songs
             return _dbContext.Songs.SingleOrDefaultAsync(s => s.Id == songId, cancellationToken);
         }
 
-        public async Task<PhysicalFileResult> GetSongFileStream(DbSong song, FileType fileType,
+        public Task<PhysicalFileResult> GetSongFileStream(DbSong song, FileType fileType,
             CancellationToken cancellationToken)
         {
-            var filePath = song.GetSongFilePath(fileType);
-
-            var contentType = "application/octet-stream";
-            if (_fileExtensionContentTypeProvider.TryGetContentType(filePath, out var gotContentType))
+            try
             {
-                contentType = gotContentType;
-            }
+                var filePath = song.GetSongFilePath(fileType);
 
-            return new PhysicalFileResult(filePath, contentType) { EnableRangeProcessing = true };
+                var contentType = "application/octet-stream";
+                if (_fileExtensionContentTypeProvider.TryGetContentType(filePath, out var gotContentType))
+                {
+                    contentType = gotContentType;
+                }
+
+                return Task.FromResult(new PhysicalFileResult(filePath, contentType) { EnableRangeProcessing = true });
+            }
+            catch (Exception exception)
+            {
+                return Task.FromException<PhysicalFileResult>(exception);
+            }
         }
     }
 }
