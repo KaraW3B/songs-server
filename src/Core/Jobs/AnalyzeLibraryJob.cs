@@ -6,18 +6,22 @@ using KaraW3B.Server.Songs.Core.Services.FFmpeg;
 using KaraW3B.Server.Songs.Core.Services.SongFileInterpreter;
 using KaraW3B.Server.Songs.Models.Libraries;
 using KaraW3B.Server.Songs.Models.Songs.Alerts;
+using KaraW3B.Server.Songs.Models.Songs.Files;
 using log4net;
 using Microsoft.EntityFrameworkCore;
 using Quartz;
 using System;
 using System.Collections.Concurrent;
+using System.Collections.Generic;
 using System.Diagnostics;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Security.Cryptography;
+using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
-using KaraW3B.Server.Songs.Models.Songs.Files;
+using SearchOption = System.IO.SearchOption;
 
 namespace KaraW3B.Server.Songs.Core.Jobs
 {
@@ -113,6 +117,8 @@ namespace KaraW3B.Server.Songs.Core.Jobs
                     await dbContext.SaveChangesAsync(context.CancellationToken);
                 }
 
+                await AnalyzeDuplicates(dbContext, context.CancellationToken);
+
                 timeWatcher.Stop();
 
                 var message = $"Library '{libraryId}' analyzed {parsedSongIds.Count} song(s) and deleted {songsToDelete.Count} song(s) in {timeWatcher.Elapsed} ms";
@@ -122,10 +128,73 @@ namespace KaraW3B.Server.Songs.Core.Jobs
             catch(Exception e) 
             {
                 timeWatcher.Stop();
-                var message = $"The library analyze encounter an exception after {timeWatcher.Elapsed} ms: {e}";
-                await DbLibrary.MarkAs(dbContext, libraryId, false, message, context.CancellationToken);
-                _logger.Error(message);
+                var message = $"The library analyze encounter an exception after {timeWatcher.Elapsed} ms";
+                await DbLibrary.MarkAs(dbContext, libraryId, false, $"{message}: {e}", context.CancellationToken);
+                _logger.Error(message, e);
             }
+        }
+
+        private async Task AnalyzeDuplicates(KaraW3BDbContext dbContext, CancellationToken cancellationToken)
+        {
+            _logger.Info("Start analyzing duplicates");
+            var duplicates = new Dictionary<string, List<DbSong>>();
+            foreach (var song in dbContext.Songs)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                var songIdentifier = Normalize(song.Artist) + Normalize(song.Title);
+                if (string.IsNullOrEmpty(songIdentifier))
+                {
+                    continue;
+                }
+
+                if (!duplicates.TryGetValue(songIdentifier, out var songs))
+                {
+                    songs = new List<DbSong>();
+                    duplicates.Add(songIdentifier, songs);
+                }
+
+                songs.Add(song);
+            }
+
+            var duplicateCount = 0;
+            foreach (var (_, songs) in duplicates)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                if (songs.Count == 1)
+                {
+                    continue;
+                }
+
+                duplicateCount++;
+                foreach (var song in songs)
+                {
+                    foreach (var otherSongId in songs.Select(s => s.Id).Where(i => i != song.Id))
+                    {
+                        song.Alerts.Add(new DbSongAlert
+                        {
+                            Level = AlertLevel.Warning,
+                            Type = AlertType.Duplicate,
+                            Message = $"The song is duplicated with '{otherSongId}'"
+                        });
+                    }
+                }
+            }
+
+            await dbContext.SaveChangesAsync(cancellationToken);
+            _logger.Info($"Duplicates analyzed, found {duplicateCount} duplicated songs");
+        }
+
+        private static string Normalize(string value)
+        {
+            if (value == null)
+            {
+                return string.Empty;
+            }
+
+            return string
+                .Concat(value.Trim().Replace(" ", string.Empty).Normalize(NormalizationForm.FormD).Where(c =>
+                    CharUnicodeInfo.GetUnicodeCategory(c) != UnicodeCategory.NonSpacingMark))
+                .Normalize(NormalizationForm.FormC).ToLowerInvariant();
         }
 
         private static async Task<string> ComputeFileHash(FileInfo file, CancellationToken cancellationToken)
@@ -188,7 +257,7 @@ namespace KaraW3B.Server.Songs.Core.Jobs
                 }
                 else
                 {
-                    foreach (var songAlert in song.Alerts.Where(a => a.Type == AlertType.File).ToList())
+                    foreach (var songAlert in song.Alerts.Where(a => a.Type is AlertType.File or AlertType.Duplicate).ToList())
                     {
                         song.Alerts.Remove(songAlert);
                     }
@@ -202,7 +271,7 @@ namespace KaraW3B.Server.Songs.Core.Jobs
             }
             catch (Exception e)
             {
-                _logger.Error($"There was an error during {songFile.FullName} analyze: {e}");
+                _logger.Error($"There was an error during {songFile.FullName} analyze", e);
             }
         }
 
