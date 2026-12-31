@@ -141,7 +141,7 @@ namespace KaraW3B.Server.Songs.Core.Jobs
             foreach (var song in dbContext.Songs)
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                var songIdentifier = Normalize(song.Artist) + Normalize(song.Title);
+                var songIdentifier = Normalize(song.Artist) + Normalize(song.Title) + song.GetPlayers().Count + (song.Instrumental != null) + (song.Vocals != null);
                 if (string.IsNullOrEmpty(songIdentifier))
                 {
                     continue;
